@@ -1,0 +1,140 @@
+# Nucolab security scan — GitHub Actions
+# Docs: docs/CI.md
+#
+# La plataforma genera este archivo ya completo desde el setup del proyecto
+# (método «Desde mi CI/CD»): reemplaza los marcadores {{...}} por la versión,
+# el SHA-256, el servidor, el slug y la rama de referencia. Tú solo creas el
+# secreto NUCOLAB_TOKEN en «Settings → Secrets and variables → Actions». Si usas
+# Dependabot, créalo también en la pestaña «Dependabot»: sus PR no reciben los
+# secretos de Actions.
+#
+# Valores de ejemplo (los reemplaza la plataforma):
+#   0.2.3 -> 0.2.3
+#   203b7100020a5ee3fad5d44d4a219727293209214bf2fbf88a9d9e6cb1e90ca6  -> el SHA-256 del wheel que muestra la web
+#   https://radar-qa.nucolab.cl  -> https://radar-qa.nucolab.cl
+#   test-cicd-scanner -> el slug del proyecto
+#   main  -> dev
+#   block  -> block
+#   2 -> 2
+#
+# Gate antes del install: para que un hallazgo detenga el pipeline ANTES de
+# instalar dependencias, el job que instala debe declarar `needs: nucolab`.
+name: nucolab
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"   # lunes 03:17 UTC
+
+permissions:
+  contents: read
+
+env:
+  NUCOLAB_SERVER: "https://radar-qa.nucolab.cl"
+  NUCOLAB_PROJECT: "test-cicd-scanner"
+  NUCOLAB_VERSION: "0.2.3"
+  NUCOLAB_SHA256: "203b7100020a5ee3fad5d44d4a219727293209214bf2fbf88a9d9e6cb1e90ca6"
+  # Acción ante un hallazgo high/critical o una versión en cooldown:
+  #   block = falla el job; warn = solo informa. Un paquete comprometido
+  #   siempre falla. El scan programado nunca bloquea por política.
+  NUCOLAB_ACTION: "block"
+  # Cooldown: días mínimos desde que se publicó una versión (2 = 48 h; 0 = no).
+  NUCOLAB_COOLDOWN_DAYS: "2"
+
+jobs:
+  nucolab:
+    runs-on: ubuntu-latest
+    # Un PR desde un fork no recibe el secreto, así que no podría descargar el
+    # scanner: el job corre en push, en schedule y solo en PR del mismo repo.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8  # v5.0.0 (pinned by SHA)
+        with:
+          persist-credentials: false   # el scan no necesita el token de git
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0 (pinned by SHA)
+        with:
+          python-version: "3.12"   # cualquier Python >= 3.11 sirve
+
+      # Cachea el wheel por versión y SHA-256: se descarga solo si falta.
+      - id: wheelcache
+        uses: actions/cache@0400d5f644dc74513175e3cd8d0710322a6cffd8  # v4.2.3 (pinned by SHA)
+        with:
+          path: nucolab-${{ env.NUCOLAB_VERSION }}-py3-none-any.whl
+          key: nucolab-wheel-${{ env.NUCOLAB_VERSION }}-${{ env.NUCOLAB_SHA256 }}
+
+      - name: Download nucolab (pinned)
+        if: steps.wheelcache.outputs.cache-hit != 'true'
+        env:
+          NUCOLAB_TOKEN: ${{ secrets.NUCOLAB_TOKEN }}
+        run: |
+          curl --fail-with-body --silent --show-error --proto '=https' \
+            --retry 3 --retry-delay 5 \
+            -H "X-API-Key: ${NUCOLAB_TOKEN}" \
+            -o "nucolab-${NUCOLAB_VERSION}-py3-none-any.whl" \
+            "${NUCOLAB_SERVER}/v1/scanner/releases/${NUCOLAB_VERSION}/download/wheel"
+
+      - name: Verify and install nucolab
+        run: |
+          echo "${NUCOLAB_SHA256}  nucolab-${NUCOLAB_VERSION}-py3-none-any.whl" | sha256sum -c -
+          python -m venv "$RUNNER_TEMP/nucolab"
+          "$RUNNER_TEMP/nucolab/bin/pip" install --no-deps "nucolab-${NUCOLAB_VERSION}-py3-none-any.whl"
+          echo "$RUNNER_TEMP/nucolab/bin" >> "$GITHUB_PATH"
+
+      # Caché de inteligencia (EPSS + KEV) entre runs.
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d0710322a6cffd8  # v4.2.3 (pinned by SHA)
+        with:
+          path: ~/.nucolab
+          key: nucolab-intel-${{ github.run_id }}
+          restore-keys: nucolab-intel-
+
+      - name: Update intelligence
+        run: nucolab update
+
+      # Pull request: solo gate, sin subir (un scan de PR no debe alterar el
+      # historial de la rama de referencia).
+      - name: Nucolab scan (gate, no upload)
+        if: github.event_name == 'pull_request'
+        run: |
+          case "$NUCOLAB_ACTION" in
+            block) set -- --fail-on high --cooldown-mode enforce ;;
+            warn) set -- --max-risk 101 --cooldown-mode advisory ;;
+            *) echo "NUCOLAB_ACTION debe ser block o warn" >&2; exit 2 ;;
+          esac
+          nucolab scan . "$@" --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --output nucolab-results
+
+      # Push a la rama de referencia: gate + subida. Una dependencia
+      # comprometida falla siempre y nunca se acepta por baseline.
+      - name: Nucolab scan and upload
+        if: github.event_name == 'push'
+        env:
+          NUCOLAB_TOKEN: ${{ secrets.NUCOLAB_TOKEN }}
+        run: |
+          case "$NUCOLAB_ACTION" in
+            block) set -- --fail-on high --cooldown-mode enforce ;;
+            warn) set -- --max-risk 101 --cooldown-mode advisory ;;
+            *) echo "NUCOLAB_ACTION debe ser block o warn" >&2; exit 2 ;;
+          esac
+          nucolab scan . "$@" --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --output nucolab-results \
+            --upload --project "$NUCOLAB_PROJECT" --require-upload
+
+      # Scan programado: informa y sube, sin bloquear por política (un
+      # compromiso sigue forzando exit 1).
+      # El riesgo máximo es 100: --max-risk 101 nunca bloquea.
+      - name: Nucolab scheduled scan and upload
+        if: github.event_name == 'schedule'
+        env:
+          NUCOLAB_TOKEN: ${{ secrets.NUCOLAB_TOKEN }}
+        run: >-
+          nucolab scan . --max-risk 101 --cooldown-mode advisory --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --output nucolab-results
+          --upload --project "$NUCOLAB_PROJECT" --require-upload
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2 (pinned by SHA)
+        if: always()
+        with:
+          name: nucolab-report
+          path: nucolab-results/
