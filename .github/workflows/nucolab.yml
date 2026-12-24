@@ -62,7 +62,7 @@ jobs:
 
       # Cachea el wheel por versión y SHA-256: se descarga solo si falta.
       - id: wheelcache
-        uses: actions/cache@0400d5f644dc74513175e3cd8d0710322a6cffd8  # v4.2.3 (pinned by SHA)
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3 (pinned by SHA)
         with:
           path: nucolab-${{ env.NUCOLAB_VERSION }}-py3-none-any.whl
           key: nucolab-wheel-${{ env.NUCOLAB_VERSION }}-${{ env.NUCOLAB_SHA256 }}
@@ -86,7 +86,7 @@ jobs:
           echo "$RUNNER_TEMP/nucolab/bin" >> "$GITHUB_PATH"
 
       # Caché de inteligencia (EPSS + KEV) entre runs.
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d0710322a6cffd8  # v4.2.3 (pinned by SHA)
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684  # v4.2.3 (pinned by SHA)
         with:
           path: ~/.nucolab
           key: nucolab-intel-${{ github.run_id }}
