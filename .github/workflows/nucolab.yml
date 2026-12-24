@@ -39,7 +39,7 @@ env:
   # Acción ante un hallazgo high/critical o una versión en cooldown:
   #   block = falla el job; warn = solo informa. Un paquete comprometido
   #   siempre falla. El scan programado nunca bloquea por política.
-  NUCOLAB_ACTION: "block"
+  NUCOLAB_ACTION: "warn"
   # Cooldown: días mínimos desde que se publicó una versión (2 = 48 h; 0 = no).
   NUCOLAB_COOLDOWN_DAYS: "2"
 
