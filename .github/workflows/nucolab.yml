@@ -37,7 +37,7 @@ env:
   NUCOLAB_COOLDOWN_PATCHES: "high"
   # Urgencias: versiones exactas que pasan ya, separadas por espacios.
   # Ejemplo: next@15.5.7. Una versión maliciosa nunca pasa.
-  NUCOLAB_COOLDOWN_ALLOW: ""
+  NUCOLAB_COOLDOWN_ALLOW: "fastapi@0.168.5"
 
 jobs:
   nucolab:
