@@ -8,15 +8,6 @@
 # Dependabot, créalo también en la pestaña «Dependabot»: sus PR no reciben los
 # secretos de Actions.
 #
-# Valores de ejemplo (los reemplaza la plataforma):
-#   0.2.3 -> 0.2.3
-#   203b7100020a5ee3fad5d44d4a219727293209214bf2fbf88a9d9e6cb1e90ca6  -> el SHA-256 del wheel que muestra la web
-#   https://radar-qa.nucolab.cl  -> https://radar-qa.nucolab.cl
-#   test-cicd-scanner -> el slug del proyecto
-#   main  -> dev
-#   block  -> block
-#   2 -> 2
-#
 # Gate antes del install: para que un hallazgo detenga el pipeline ANTES de
 # instalar dependencias, el job que instala debe declarar `needs: nucolab`.
 name: nucolab
@@ -34,14 +25,19 @@ permissions:
 env:
   NUCOLAB_SERVER: "https://radar-qa.nucolab.cl"
   NUCOLAB_PROJECT: "test-cicd-scanner"
-  NUCOLAB_VERSION: "0.2.3"
-  NUCOLAB_SHA256: "203b7100020a5ee3fad5d44d4a219727293209214bf2fbf88a9d9e6cb1e90ca6"
+  NUCOLAB_VERSION: "0.2.5"
+  NUCOLAB_SHA256: "4e5e45bd8aa332a20435998fe57a4b51931991352480fbf892400aa37645d879"
   # Acción ante un hallazgo high/critical o una versión en cooldown:
   #   block = falla el job; warn = solo informa. Un paquete comprometido
   #   siempre falla. El scan programado nunca bloquea por política.
   NUCOLAB_ACTION: "block"
   # Cooldown: días mínimos desde que se publicó una versión (2 = 48 h; 0 = no).
-  NUCOLAB_COOLDOWN_DAYS: "2"
+  NUCOLAB_COOLDOWN_DAYS: "45"
+  # Parches que no esperan el cooldown: high (corrigen algo grave), any o never.
+  NUCOLAB_COOLDOWN_PATCHES: "high"
+  # Urgencias: versiones exactas que pasan ya, separadas por espacios.
+  # Ejemplo: next@15.5.7. Una versión maliciosa nunca pasa.
+  NUCOLAB_COOLDOWN_ALLOW: ""
 
 jobs:
   nucolab:
@@ -105,7 +101,7 @@ jobs:
             warn) set -- --max-risk 101 --cooldown-mode advisory ;;
             *) echo "NUCOLAB_ACTION debe ser block o warn" >&2; exit 2 ;;
           esac
-          nucolab scan . "$@" --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --output nucolab-results
+          nucolab scan . "$@" --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --cooldown-patches "$NUCOLAB_COOLDOWN_PATCHES" --cooldown-allow "$NUCOLAB_COOLDOWN_ALLOW" --output nucolab-results
 
       # Push a la rama de referencia: gate + subida. Una dependencia
       # comprometida falla siempre y nunca se acepta por baseline.
@@ -119,7 +115,7 @@ jobs:
             warn) set -- --max-risk 101 --cooldown-mode advisory ;;
             *) echo "NUCOLAB_ACTION debe ser block o warn" >&2; exit 2 ;;
           esac
-          nucolab scan . "$@" --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --output nucolab-results \
+          nucolab scan . "$@" --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --cooldown-patches "$NUCOLAB_COOLDOWN_PATCHES" --cooldown-allow "$NUCOLAB_COOLDOWN_ALLOW" --output nucolab-results \
             --upload --project "$NUCOLAB_PROJECT" --require-upload
 
       # Scan programado: informa y sube, sin bloquear por política (un
@@ -130,7 +126,7 @@ jobs:
         env:
           NUCOLAB_TOKEN: ${{ secrets.NUCOLAB_TOKEN }}
         run: >-
-          nucolab scan . --max-risk 101 --cooldown-mode advisory --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --output nucolab-results
+          nucolab scan . --max-risk 101 --cooldown-mode advisory --cooldown-days "$NUCOLAB_COOLDOWN_DAYS" --cooldown-patches "$NUCOLAB_COOLDOWN_PATCHES" --cooldown-allow "$NUCOLAB_COOLDOWN_ALLOW" --output nucolab-results
           --upload --project "$NUCOLAB_PROJECT" --require-upload
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2 (pinned by SHA)
